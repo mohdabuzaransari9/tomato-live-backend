@@ -31,3 +31,12 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### OS / secrets / logs ###
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log

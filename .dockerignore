@@ -1,0 +1,6 @@
+target/
+.git/
+ARCHITECTURE.md
+*.md
+.env*
+!.env.example

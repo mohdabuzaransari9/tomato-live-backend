@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgis/postgis:18-3.7-alpine
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: ${DB_NAME:-tomato}
+      POSTGRES_USER: ${DB_USERNAME:-tomato}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tomato}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-tomato} -d ${DB_NAME:-tomato}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - tomato-net
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: "8080"
+      DB_HOST_URL: jdbc:postgresql://db:5432/${DB_NAME:-tomato}
+      DB_USERNAME: ${DB_USERNAME:-tomato}
+      DB_PASSWORD: ${DB_PASSWORD:-tomato}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    networks:
+      - tomato-net
+
+volumes:
+  db-data:
+
+networks:
+  tomato-net:
+    driver: bridge
