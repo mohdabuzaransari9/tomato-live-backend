@@ -1,0 +1,178 @@
+package io.github.mohdabuzaransari9.tomato_live_backend;
+
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Customer;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Offer;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Order;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Restaurant;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Rider;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.User;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.OfferStatus;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.OrderStatus;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.PaymentStatus;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.Role;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.CustomerRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OfferRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OrderRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.PaymentRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.UserRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.services.DispatchService;
+import io.github.mohdabuzaransari9.tomato_live_backend.services.RiderService;
+import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Point;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@SpringBootTest
+class DispatchRaceTest {
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private CustomerRepository customerRepository;
+
+    @Autowired
+    private RestaurantRepository restaurantRepository;
+
+    @Autowired
+    private RiderRepository riderRepository;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private OfferRepository offerRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @BeforeEach
+    void cleanDatabase() {
+        offerRepository.deleteAll();
+        paymentRepository.deleteAll();
+        orderRepository.deleteAll();
+        riderRepository.deleteAll();
+        restaurantRepository.deleteAll();
+        customerRepository.deleteAll();
+        userRepository.deleteAll();
+    }
+
+    @Autowired
+    private DispatchService dispatchService;
+
+    @Autowired
+    private RiderService riderService;
+
+    private User saveUser(Role role) {
+        return userRepository.save(User.builder()
+                .name("Test " + role)
+                .email("dispatch-" + UUID.randomUUID() + "@example.com")
+                .passwordHash("test")
+                .roles(Set.of(role))
+                .build());
+    }
+
+    private record Setup(User riderUser, Rider rider, Order order) {
+    }
+
+    private Setup setupReadyOrderWithRider(double lat, double lng) {
+        Point point = GeometryUtil.createPoint(lat, lng);
+        User customerUser = saveUser(Role.CUSTOMER);
+        Customer customer = customerRepository.save(Customer.builder().user(customerUser).build());
+        User restaurantUser = saveUser(Role.RESTAURANT);
+        Restaurant restaurant = restaurantRepository.save(Restaurant.builder()
+                .user(restaurantUser).name("Test Restaurant").location(point).open(true).build());
+        User riderUser = saveUser(Role.RIDER);
+        Rider rider = riderRepository.save(Rider.builder()
+                .user(riderUser)
+                .currentLocation(point)
+                .lastLocationAt(Instant.now())
+                .capacity(2)
+                .available(true)
+                .build());
+        Order order = orderRepository.save(Order.builder()
+                .customer(customer)
+                .restaurant(restaurant)
+                .status(OrderStatus.READY)
+                .paymentStatus(PaymentStatus.SUCCEEDED)
+                .deliveryLocation(point)
+                .total(new BigDecimal("250"))
+                .idempotencyKey("dispatch-test-" + UUID.randomUUID())
+                .build());
+        return new Setup(riderUser, rider, order);
+    }
+
+    @Test
+    void dispatchCreatesSingleOfferForNearestRider() {
+        Setup setup = setupReadyOrderWithRider(28.61, 77.20);
+
+        dispatchService.dispatchReadyOrders();
+
+        List<Offer> offers = offerRepository.findByRiderAndStatusOrderByExpiresAtAsc(setup.rider(), OfferStatus.PENDING)
+                .stream().filter(offer -> offer.getOrder().getId().equals(setup.order().getId())).toList();
+        assertEquals(1, offers.size());
+
+        dispatchService.dispatchReadyOrders();
+        List<Offer> offersAfterSecondRun = offerRepository
+                .findByRiderAndStatusOrderByExpiresAtAsc(setup.rider(), OfferStatus.PENDING)
+                .stream().filter(offer -> offer.getOrder().getId().equals(setup.order().getId())).toList();
+        assertEquals(1, offersAfterSecondRun.size());
+    }
+
+    @Test
+    void parallelAcceptHasExactlyOneWinner() throws Exception {
+        Setup setup = setupReadyOrderWithRider(29.00, 78.00);
+        Offer offer = offerRepository.save(Offer.builder()
+                .order(setup.order())
+                .rider(setup.rider())
+                .status(OfferStatus.PENDING)
+                .expiresAt(Instant.now().plusSeconds(30))
+                .build());
+
+        int threads = 8;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger failures = new AtomicInteger();
+        for (int i = 0; i < threads; i++) {
+            executor.submit(() -> {
+                try {
+                    start.await();
+                    riderService.acceptOffer(setup.rider().getId(), offer.getId(), setup.riderUser());
+                    successes.incrementAndGet();
+                } catch (Exception ex) {
+                    failures.incrementAndGet();
+                }
+            });
+        }
+        start.countDown();
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+
+        assertEquals(1, successes.get());
+        assertEquals(threads - 1, failures.get());
+
+        Order reloadedOrder = orderRepository.findById(setup.order().getId()).orElseThrow();
+        assertEquals(setup.rider().getId(), reloadedOrder.getAssignedRider().getId());
+        Offer reloadedOffer = offerRepository.findById(offer.getId()).orElseThrow();
+        assertEquals(OfferStatus.ACCEPTED, reloadedOffer.getStatus());
+    }
+}
