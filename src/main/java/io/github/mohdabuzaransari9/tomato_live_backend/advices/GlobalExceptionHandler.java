@@ -2,6 +2,7 @@ package io.github.mohdabuzaransari9.tomato_live_backend.advices;
 
 import io.github.mohdabuzaransari9.tomato_live_backend.exceptions.ConflictException;
 import io.github.mohdabuzaransari9.tomato_live_backend.exceptions.ResourceNotFoundException;
+import io.github.mohdabuzaransari9.tomato_live_backend.exceptions.WebhookSignatureException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -80,6 +81,16 @@ public class GlobalExceptionHandler {
                 .message("Access denied")
                 .build();
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+
+    @ExceptionHandler(WebhookSignatureException.class)
+    public ResponseEntity<ApiError> handleInvalidWebhookSignature(WebhookSignatureException ex) {
+        ApiError error = ApiError.builder()
+                .status(HttpStatus.UNAUTHORIZED.value())
+                .code("INVALID_SIGNATURE")
+                .message(ex.getMessage())
+                .build();
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
