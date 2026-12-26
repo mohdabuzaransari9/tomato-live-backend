@@ -1,0 +1,134 @@
+package io.github.mohdabuzaransari9.tomato_live_backend;
+
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Customer;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Order;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Restaurant;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.Rider;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.User;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.OrderStatus;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.PaymentStatus;
+import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.Role;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.CustomerRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OrderRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.repositories.UserRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.tracking.TrackingService;
+import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
+import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Point;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class TrackingServiceTest {
+
+    @Autowired
+    private TrackingService trackingService;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private CustomerRepository customerRepository;
+
+    @Autowired
+    private RestaurantRepository restaurantRepository;
+
+    @Autowired
+    private RiderRepository riderRepository;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Test
+    void etaForKnownDistanceIsSensible() {
+        Point from = GeometryUtil.createPoint(28.61, 77.20);
+        Point to = GeometryUtil.createPoint(28.71, 77.30);
+        Integer eta = TrackingService.calculateEtaMinutes(from, to);
+        assertNotNull(eta);
+        assertTrue(eta >= 30 && eta <= 42, "eta was " + eta);
+    }
+
+    @Test
+    void etaForSamePointIsOneMinute() {
+        Point point = GeometryUtil.createPoint(28.61, 77.20);
+        assertEquals(1, TrackingService.calculateEtaMinutes(point, point));
+    }
+
+    @Test
+    void subscribePublishAndPayloadWork() {
+        Point riderPoint = GeometryUtil.createPoint(28.61, 77.20);
+        Point deliveryPoint = GeometryUtil.createPoint(28.71, 77.30);
+
+        User customerUser = saveUser(Role.CUSTOMER);
+        Customer customer = customerRepository.save(Customer.builder().user(customerUser).build());
+        User restaurantUser = saveUser(Role.RESTAURANT);
+        Restaurant restaurant = restaurantRepository.save(Restaurant.builder()
+                .user(restaurantUser).name("Test Restaurant").location(riderPoint).open(true).build());
+        User riderUser = saveUser(Role.RIDER);
+        Rider rider = riderRepository.save(Rider.builder()
+                .user(riderUser).currentLocation(riderPoint).lastLocationAt(Instant.now())
+                .capacity(2).available(true).build());
+        Order order = orderRepository.save(Order.builder()
+                .customer(customer)
+                .restaurant(restaurant)
+                .assignedRider(rider)
+                .status(OrderStatus.PICKED_UP)
+                .paymentStatus(PaymentStatus.SUCCEEDED)
+                .deliveryLocation(deliveryPoint)
+                .total(new BigDecimal("250"))
+                .idempotencyKey("tracking-test-" + UUID.randomUUID())
+                .build());
+
+        SseEmitter emitter = trackingService.subscribe(order.getId());
+        trackingService.sendInitial(order.getId(), emitter, order);
+        trackingService.publish(order);
+
+        Map<String, Object> payload = trackingService.buildPayload(order);
+        assertEquals(order.getId(), payload.get("order_id"));
+        assertEquals("PICKED_UP", payload.get("status"));
+        assertNotNull(payload.get("rider_location"));
+        assertNotNull(payload.get("eta_minutes"));
+        emitter.complete();
+    }
+
+    @Test
+    void trackWithoutTokenReturns401() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/1/track"))
+                .andExpect(MockMvcResultMatchers.status().isUnauthorized())
+                .andExpect(unauthorizedCode());
+    }
+
+    private org.springframework.test.web.servlet.ResultMatcher unauthorizedCode() {
+        return MockMvcResultMatchers.jsonPath("$.code").value("UNAUTHORIZED");
+    }
+
+    private User saveUser(Role role) {
+        return userRepository.save(User.builder()
+                .name("Test " + role)
+                .email("tracking-" + UUID.randomUUID() + "@example.com")
+                .passwordHash("test")
+                .roles(Set.of(role))
+                .build());
+    }
+}

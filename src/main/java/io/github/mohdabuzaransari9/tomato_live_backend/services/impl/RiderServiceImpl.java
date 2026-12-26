@@ -15,6 +15,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OfferReposit
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OrderRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.RiderService;
+import io.github.mohdabuzaransari9.tomato_live_backend.tracking.TrackingService;
 import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -32,6 +33,7 @@ public class RiderServiceImpl implements RiderService {
     private final RiderRepository riderRepository;
     private final OfferRepository offerRepository;
     private final OrderRepository orderRepository;
+    private final TrackingService trackingService;
 
     @Override
     @Transactional
@@ -40,6 +42,9 @@ public class RiderServiceImpl implements RiderService {
         rider.setCurrentLocation(GeometryUtil.createPoint(request.getLat(), request.getLng()));
         rider.setLastLocationAt(Instant.now());
         rider.setAvailable(true);
+        List<Order> activeOrders = orderRepository.findByAssignedRiderAndStatusIn(
+                rider, List.of(OrderStatus.READY, OrderStatus.PICKED_UP));
+        activeOrders.forEach(trackingService::publishAfterCommit);
         return RiderLocationResponse.from(rider);
     }
 
@@ -106,6 +111,7 @@ public class RiderServiceImpl implements RiderService {
         order.setAssignedRider(rider);
         offer.setStatus(OfferStatus.ACCEPTED);
         offerRepository.save(offer);
+        trackingService.publishAfterCommit(order);
         return order;
     }
 

@@ -22,6 +22,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.repositories.PaymentRepos
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.OrderService;
+import io.github.mohdabuzaransari9.tomato_live_backend.tracking.TrackingService;
 import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
 import lombok.RequiredArgsConstructor;
 import org.locationtech.jts.geom.Point;
@@ -44,6 +45,7 @@ public class OrderServiceImpl implements OrderService {
     private final RestaurantRepository restaurantRepository;
     private final RiderRepository riderRepository;
     private final PaymentRepository paymentRepository;
+    private final TrackingService trackingService;
 
     @Override
     @Transactional
@@ -165,6 +167,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         order.setStatus(target);
+        trackingService.publishAfterCommit(order);
         return order;
     }
 
