@@ -140,6 +140,18 @@ class OrderControllerTest {
     }
 
     @Test
+    void malformedJsonReturns400() throws Exception {
+        AuthInfo customer = signupAndLogin("Customer", "CUSTOMER");
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/orders")
+                        .header("Authorization", "Bearer " + customer.token())
+                        .header("Idempotency-Key", "bad-json-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"restaurant_id\": "))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
     void getOrderWithoutTokenReturns401() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/1"))
                 .andExpect(MockMvcResultMatchers.status().isUnauthorized())
