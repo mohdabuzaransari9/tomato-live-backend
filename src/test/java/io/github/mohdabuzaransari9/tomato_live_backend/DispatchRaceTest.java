@@ -68,13 +68,24 @@ class DispatchRaceTest {
 
     @BeforeEach
     void cleanDatabase() {
-        offerRepository.deleteAll();
-        paymentRepository.deleteAll();
-        orderRepository.deleteAll();
-        riderRepository.deleteAll();
-        restaurantRepository.deleteAll();
-        customerRepository.deleteAll();
-        userRepository.deleteAll();
+        // Background dispatch workers from other test contexts may create a fresh
+        // offer between deletes; retry until the tables are actually empty.
+        for (int attempt = 0; attempt < 10; attempt++) {
+            try {
+                offerRepository.deleteAll();
+                paymentRepository.deleteAll();
+                orderRepository.deleteAll();
+                riderRepository.deleteAll();
+                restaurantRepository.deleteAll();
+                customerRepository.deleteAll();
+                userRepository.deleteAll();
+                return;
+            } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+                if (attempt == 9) {
+                    throw ex;
+                }
+            }
+        }
     }
 
     @Autowired

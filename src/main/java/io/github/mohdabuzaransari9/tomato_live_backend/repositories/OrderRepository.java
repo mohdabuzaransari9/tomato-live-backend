@@ -29,4 +29,8 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     long countByAssignedRiderAndStatusIn(Rider assignedRider, Collection<OrderStatus> statuses);
 
     List<Order> findByAssignedRiderAndStatusIn(Rider assignedRider, Collection<OrderStatus> statuses);
+
+    Optional<Order> findFirstByCustomerOrderByCreatedAtDesc(Customer customer);
+
+    Optional<Order> findFirstByAssignedRiderOrderByUpdatedAtDesc(Rider assignedRider);
 }
