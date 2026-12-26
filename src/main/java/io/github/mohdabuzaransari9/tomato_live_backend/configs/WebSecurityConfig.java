@@ -39,7 +39,7 @@ public class WebSecurityConfig {
                                 writeError(response, HttpServletResponse.SC_FORBIDDEN,
                                         "FORBIDDEN", "Access denied")))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/**", "/api/payments/webhook").permitAll()
+                        .requestMatchers("/api/auth/**", "/api/payments/webhook", "/api/eval/**").permitAll()
                         .requestMatchers("/docs", "/docs/**", "/swagger-ui/**", "/swagger-ui.html",
                                 "/v3/api-docs", "/v3/api-docs/**", "/actuator/health", "/error").permitAll()
                         .anyRequest().authenticated())
