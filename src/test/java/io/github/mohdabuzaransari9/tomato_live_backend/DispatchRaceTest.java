@@ -151,6 +151,23 @@ class DispatchRaceTest {
     }
 
     @Test
+    void expiredOfferAllowsReofferToSameRider() {
+        Setup setup = setupReadyOrderWithRider(30.00, 79.00);
+        offerRepository.save(Offer.builder()
+                .order(setup.order())
+                .rider(setup.rider())
+                .status(OfferStatus.EXPIRED)
+                .expiresAt(Instant.now().minusSeconds(10))
+                .build());
+
+        dispatchService.dispatchReadyOrders();
+
+        List<Offer> pending = offerRepository.findByRiderAndStatusOrderByExpiresAtAsc(setup.rider(), OfferStatus.PENDING)
+                .stream().filter(offer -> offer.getOrder().getId().equals(setup.order().getId())).toList();
+        assertEquals(1, pending.size());
+    }
+
+    @Test
     void parallelAcceptHasExactlyOneWinner() throws Exception {
         Setup setup = setupReadyOrderWithRider(29.00, 78.00);
         Offer offer = offerRepository.save(Offer.builder()

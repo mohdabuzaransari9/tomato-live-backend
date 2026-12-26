@@ -26,5 +26,7 @@ public interface OfferRepository extends JpaRepository<Offer, Long> {
 
     List<Offer> findByStatusAndExpiresAtBefore(OfferStatus status, Instant expiresAt);
 
-    boolean existsByOrderAndRider(Order order, Rider rider);
+    boolean existsByOrderAndStatus(Order order, OfferStatus status);
+
+    boolean existsByOrderAndRiderAndStatus(Order order, Rider rider, OfferStatus status);
 }

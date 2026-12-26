@@ -37,6 +37,9 @@ public class OfferService {
         if (order == null || order.getStatus() != OrderStatus.READY || order.getAssignedRider() != null) {
             return Optional.empty();
         }
+        if (offerRepository.existsByOrderAndStatus(order, OfferStatus.PENDING)) {
+            return Optional.empty();
+        }
         Point pickupPoint = order.getRestaurant().getLocation() != null
                 ? order.getRestaurant().getLocation()
                 : order.getDeliveryLocation();
@@ -46,7 +49,7 @@ public class OfferService {
         Instant onlineSince = Instant.now().minusSeconds(ONLINE_WINDOW_SECONDS);
         List<Rider> candidates = riderRepository.findNearestAvailable(pickupPoint, RADIUS_METERS, onlineSince);
         for (Rider candidate : candidates) {
-            if (offerRepository.existsByOrderAndRider(order, candidate)) {
+            if (offerRepository.existsByOrderAndRiderAndStatus(order, candidate, OfferStatus.PENDING)) {
                 continue;
             }
             long activeOrders = orderRepository.countByAssignedRiderAndStatusIn(
