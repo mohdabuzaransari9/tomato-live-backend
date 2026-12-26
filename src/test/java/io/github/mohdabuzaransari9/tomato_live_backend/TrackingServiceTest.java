@@ -13,6 +13,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OrderReposit
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.UserRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.security.JwtService;
 import io.github.mohdabuzaransari9.tomato_live_backend.tracking.TrackingService;
 import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,9 @@ class TrackingServiceTest {
 
     @Autowired
     private OrderRepository orderRepository;
+
+    @Autowired
+    private JwtService jwtService;
 
     @Test
     void etaForKnownDistanceIsSensible() {
@@ -109,6 +113,12 @@ class TrackingServiceTest {
         assertEquals("PICKED_UP", payload.get("status"));
         assertNotNull(payload.get("rider_location"));
         assertNotNull(payload.get("eta_minutes"));
+
+        // Reloaded (detached) order must still expose rider location for the SSE snapshot.
+        Order reloaded = orderRepository.findWithAssignedRiderById(order.getId()).orElseThrow();
+        Map<String, Object> reloadedPayload = trackingService.buildPayload(reloaded);
+        assertNotNull(reloadedPayload.get("rider_location"));
+
         emitter.complete();
     }
 
@@ -121,6 +131,55 @@ class TrackingServiceTest {
 
     private org.springframework.test.web.servlet.ResultMatcher unauthorizedCode() {
         return MockMvcResultMatchers.jsonPath("$.code").value("UNAUTHORIZED");
+    }
+
+    @Test
+    void trackWithTokenQueryParamStartsAsync() throws Exception {
+        User customerUser = saveUser(Role.CUSTOMER);
+        Customer customer = customerRepository.save(Customer.builder().user(customerUser).build());
+        User restaurantUser = saveUser(Role.RESTAURANT);
+        Restaurant restaurant = restaurantRepository.save(Restaurant.builder()
+                .user(restaurantUser).name("Test Restaurant").open(true).build());
+        Order order = orderRepository.save(Order.builder()
+                .customer(customer)
+                .restaurant(restaurant)
+                .status(OrderStatus.PLACED)
+                .paymentStatus(PaymentStatus.PENDING)
+                .total(new BigDecimal("250"))
+                .idempotencyKey("tracking-query-test-" + UUID.randomUUID())
+                .build());
+        String token = jwtService.generateToken(customerUser);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/" + order.getId() + "/track")
+                        .param("token", token))
+                .andExpect(MockMvcResultMatchers.request().asyncStarted())
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.header().string("Content-Type", org.hamcrest.Matchers.containsString("text/event-stream")));
+    }
+
+    @Test
+    void trackWithWrongOwnerQueryTokenReturns403() throws Exception {
+        User owner = saveUser(Role.CUSTOMER);
+        Customer customer = customerRepository.save(Customer.builder().user(owner).build());
+        User other = saveUser(Role.CUSTOMER);
+        customerRepository.save(Customer.builder().user(other).build());
+        User restaurantUser = saveUser(Role.RESTAURANT);
+        Restaurant restaurant = restaurantRepository.save(Restaurant.builder()
+                .user(restaurantUser).name("Test Restaurant").open(true).build());
+        Order order = orderRepository.save(Order.builder()
+                .customer(customer)
+                .restaurant(restaurant)
+                .status(OrderStatus.PLACED)
+                .paymentStatus(PaymentStatus.PENDING)
+                .total(new BigDecimal("250"))
+                .idempotencyKey("tracking-owner-test-" + UUID.randomUUID())
+                .build());
+        String otherToken = jwtService.generateToken(other);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/" + order.getId() + "/track")
+                        .param("token", otherToken))
+                .andExpect(MockMvcResultMatchers.status().isForbidden())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("FORBIDDEN"));
     }
 
     private User saveUser(Role role) {

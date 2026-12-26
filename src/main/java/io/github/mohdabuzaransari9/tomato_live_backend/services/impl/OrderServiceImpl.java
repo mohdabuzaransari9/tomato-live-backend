@@ -102,7 +102,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public Order getOrder(Long orderId, User principal) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findWithAssignedRiderById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
         if (hasRole(principal, Role.ADMIN)) {
             return order;

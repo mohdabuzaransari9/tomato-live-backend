@@ -9,7 +9,6 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,7 +42,7 @@ public class TrackingService {
     public void sendInitial(Long orderId, SseEmitter emitter, Order order) {
         try {
             emitter.send(SseEmitter.event().name("update").data(buildPayload(order)));
-        } catch (IOException ex) {
+        } catch (Exception ex) {
             remove(orderId, emitter);
         }
     }
@@ -60,7 +59,7 @@ public class TrackingService {
         for (SseEmitter emitter : new ArrayList<>(emitters)) {
             try {
                 emitter.send(SseEmitter.event().name("update").data(payload));
-            } catch (IOException ex) {
+            } catch (Exception ex) {
                 remove(order.getId(), emitter);
             }
         }
