@@ -215,10 +215,16 @@ public class SupportService {
                     "Food is ready and we are still assigning the nearest available rider.");
         }
         if (isRiderOffline(order)) {
-            long staleMinutes = order.getAssignedRider().getLastLocationAt() == null ? 0
-                    : Math.max(0, Duration.between(order.getAssignedRider().getLastLocationAt(), Instant.now()).toMinutes());
+            if (order.getAssignedRider().getLastLocationAt() == null) {
+                return new DelayInfo("rider_offline", true,
+                        "The rider has not reported a location yet, so live tracking may be delayed.");
+            }
+            long staleMinutes = Math.max(0,
+                    Duration.between(order.getAssignedRider().getLastLocationAt(), Instant.now()).toMinutes());
             return new DelayInfo("rider_offline", true,
-                    "The rider's last location update was about " + staleMinutes + " minutes ago, so live tracking may be delayed.");
+                    "The rider's last location update was about " + staleMinutes
+                            + (staleMinutes == 1 ? " minute" : " minutes")
+                            + " ago, so live tracking may be delayed.");
         }
         if (status == OrderStatus.READY) {
             return new DelayInfo("rider_en_route_to_restaurant", false,
@@ -256,8 +262,12 @@ public class SupportService {
                         .append(riderLocation.get("lat")).append(", lng ").append(riderLocation.get("lng")).append(".");
             }
             if (eta != null) {
-                answer.append(" Estimated arrival is about ").append(eta)
-                        .append(eta == 1 ? " minute." : " minutes.");
+                if ("rider_offline".equals(delay.reason())) {
+                    answer.append(" Based on that last known location, estimated arrival is about ");
+                } else {
+                    answer.append(" Estimated arrival is about ");
+                }
+                answer.append(eta).append(eta == 1 ? " minute." : " minutes.");
             }
         }
         if (!asksWhyLate && delay.delayed()) {
