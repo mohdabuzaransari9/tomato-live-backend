@@ -3,11 +3,10 @@
 # source-only change takes seconds.
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
-COPY .mvn .mvn
-COPY mvnw pom.xml ./
-RUN ./mvnw -q -B dependency:go-offline
+COPY settings.xml pom.xml ./
+RUN mvn -s settings.xml -q -B dependency:go-offline
 COPY src src
-RUN ./mvnw -q -B -DskipTests package && cp target/tomato-live-backend-*.jar app.jar
+RUN mvn -s settings.xml -q -B -DskipTests package && cp target/tomato-live-backend-*.jar app.jar
 
 # Runtime stage: slim JRE image with only the jar.
 FROM eclipse-temurin:21-jre-alpine

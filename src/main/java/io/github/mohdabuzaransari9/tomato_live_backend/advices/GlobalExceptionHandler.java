@@ -6,6 +6,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.exceptions.WebhookSignatu
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -124,7 +125,9 @@ public class GlobalExceptionHandler {
                 .code("BAD_REQUEST")
                 .message("Invalid value for parameter '" + ex.getName() + "'")
                 .build();
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(error);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)

@@ -182,6 +182,102 @@ class TrackingServiceTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("FORBIDDEN"));
     }
 
+    @Test
+    void trackOnceParamCompletesAfterInitialEvent() throws Exception {
+        User customerUser = saveUser(Role.CUSTOMER);
+        Customer customer = customerRepository.save(Customer.builder().user(customerUser).build());
+        User restaurantUser = saveUser(Role.RESTAURANT);
+        Restaurant restaurant = restaurantRepository.save(Restaurant.builder()
+                .user(restaurantUser).name("Test Restaurant").open(true).build());
+        Order order = orderRepository.save(Order.builder()
+                .customer(customer)
+                .restaurant(restaurant)
+                .status(OrderStatus.PLACED)
+                .paymentStatus(PaymentStatus.PENDING)
+                .total(new BigDecimal("250"))
+                .idempotencyKey("tracking-once-test-" + UUID.randomUUID())
+                .build());
+        String token = jwtService.generateToken(customerUser);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/" + order.getId() + "/track")
+                        .param("token", token)
+                        .param("once", "true")
+                        .header("Accept", "text/event-stream"))
+                .andExpect(MockMvcResultMatchers.request().asyncStarted())
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.header()
+                        .string("Content-Type", org.hamcrest.Matchers.containsString("text/event-stream")));
+    }
+
+    @Test
+    void trackUnknownOrderWithEventStreamAcceptReturns404() throws Exception {
+        User customerUser = saveUser(Role.CUSTOMER);
+        customerRepository.save(Customer.builder().user(customerUser).build());
+        String token = jwtService.generateToken(customerUser);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/999999999/track")
+                        .param("token", token)
+                        .param("once", "true")
+                        .header("Accept", "text/event-stream"))
+                .andExpect(MockMvcResultMatchers.status().isNotFound())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void trackNegativeOrderIdWithEventStreamAcceptReturns404() throws Exception {
+        User customerUser = saveUser(Role.CUSTOMER);
+        customerRepository.save(Customer.builder().user(customerUser).build());
+        String token = jwtService.generateToken(customerUser);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/-1/track")
+                        .param("token", token)
+                        .param("once", "true")
+                        .header("Accept", "text/event-stream"))
+                .andExpect(MockMvcResultMatchers.status().isNotFound())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void trackNonNumericOrderIdWithEventStreamAcceptReturns400() throws Exception {
+        User customerUser = saveUser(Role.CUSTOMER);
+        customerRepository.save(Customer.builder().user(customerUser).build());
+        String token = jwtService.generateToken(customerUser);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/abc/track")
+                        .param("token", token)
+                        .param("once", "true")
+                        .header("Accept", "text/event-stream"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
+    void trackWrongOwnerWithEventStreamAcceptReturns403() throws Exception {
+        User owner = saveUser(Role.CUSTOMER);
+        Customer customer = customerRepository.save(Customer.builder().user(owner).build());
+        User other = saveUser(Role.CUSTOMER);
+        customerRepository.save(Customer.builder().user(other).build());
+        User restaurantUser = saveUser(Role.RESTAURANT);
+        Restaurant restaurant = restaurantRepository.save(Restaurant.builder()
+                .user(restaurantUser).name("Test Restaurant").open(true).build());
+        Order order = orderRepository.save(Order.builder()
+                .customer(customer)
+                .restaurant(restaurant)
+                .status(OrderStatus.PLACED)
+                .paymentStatus(PaymentStatus.PENDING)
+                .total(new BigDecimal("250"))
+                .idempotencyKey("tracking-sse-owner-test-" + UUID.randomUUID())
+                .build());
+        String otherToken = jwtService.generateToken(other);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/" + order.getId() + "/track")
+                        .param("token", otherToken)
+                        .param("once", "true")
+                        .header("Accept", "text/event-stream"))
+                .andExpect(MockMvcResultMatchers.status().isForbidden())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("FORBIDDEN"));
+    }
+
     private User saveUser(Role role) {
         return userRepository.save(User.builder()
                 .name("Test " + role)
