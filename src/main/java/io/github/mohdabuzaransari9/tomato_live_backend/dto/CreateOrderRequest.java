@@ -40,7 +40,7 @@ public class CreateOrderRequest {
 
     private Double lng;
 
-    @JsonAlias({"delivery_address", "customer_location", "dropoff_location", "drop_off_location"})
+    @JsonAlias({"delivery_location", "delivery_address", "customer_location", "dropoff_location", "drop_off_location"})
     private JsonNode deliveryLocation;
 
     private JsonNode customerLocation;
