@@ -241,6 +241,8 @@ public class SupportService {
 
     private String buildAnswer(Order order, Map<String, Object> riderLocation, Integer eta, DelayInfo delay, String question) {
         boolean asksWhyLate = question != null && question.toLowerCase().contains("late");
+        boolean terminal = order.getStatus() == OrderStatus.DELIVERED
+                || order.getStatus() == OrderStatus.CANCELLED;
         StringBuilder answer = new StringBuilder();
         if (asksWhyLate) {
             answer.append(delay.explanation()).append(" ");
@@ -248,12 +250,15 @@ public class SupportService {
         answer.append("Order ").append(order.getId())
                 .append(" is currently ").append(order.getStatus())
                 .append(" and payment is ").append(order.getPaymentStatus()).append(".");
-        if (riderLocation != null) {
-            answer.append(" Your rider's live location is lat ")
-                    .append(riderLocation.get("lat")).append(", lng ").append(riderLocation.get("lng")).append(".");
-        }
-        if (eta != null) {
-            answer.append(" Estimated arrival is about ").append(eta).append(" minutes.");
+        if (!terminal) {
+            if (riderLocation != null) {
+                answer.append(" Your rider's last known location is lat ")
+                        .append(riderLocation.get("lat")).append(", lng ").append(riderLocation.get("lng")).append(".");
+            }
+            if (eta != null) {
+                answer.append(" Estimated arrival is about ").append(eta)
+                        .append(eta == 1 ? " minute." : " minutes.");
+            }
         }
         if (!asksWhyLate && delay.delayed()) {
             answer.append(" ").append(delay.explanation());
