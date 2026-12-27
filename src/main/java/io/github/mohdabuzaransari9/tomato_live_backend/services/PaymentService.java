@@ -16,8 +16,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
@@ -37,6 +41,10 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Value("${payment.webhook-secret}")
     private String webhookSecret;
@@ -44,7 +52,6 @@ public class PaymentService {
     public record WebhookResult(boolean duplicate, boolean ignored) {
     }
 
-    @Transactional
     public WebhookResult handleWebhook(String rawBody, String signatureHeader) {
         verifySignature(rawBody, signatureHeader);
 
@@ -60,6 +67,19 @@ public class PaymentService {
             throw new IllegalArgumentException("Missing event id");
         }
 
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            return tx.execute(status -> processEvent(eventId, type, root));
+        } catch (RuntimeException ex) {
+            if (isUniqueViolation(ex)) {
+                return new WebhookResult(true, false);
+            }
+            throw ex;
+        }
+    }
+
+    private WebhookResult processEvent(String eventId, String type, JsonNode root) {
         if (processedEventRepository.existsById(eventId)) {
             return new WebhookResult(true, false);
         }
@@ -72,7 +92,7 @@ public class PaymentService {
         BigDecimal amount;
         try {
             orderId = Long.valueOf(data.get("order_id").asText());
-            amount = data.get("amount").decimalValue();
+            amount = new BigDecimal(data.get("amount").asText());
         } catch (Exception ex) {
             throw new IllegalArgumentException("Invalid order_id or amount");
         }
@@ -101,15 +121,22 @@ public class PaymentService {
         return new WebhookResult(false, false);
     }
 
-    private void markEventProcessed(String eventId, String type) {
-        try {
-            processedEventRepository.save(ProcessedEvent.builder()
-                    .eventId(eventId)
-                    .type(type)
-                    .build());
-        } catch (DataIntegrityViolationException ex) {
-            // Concurrent duplicate delivery of the same event: already processed.
+    private boolean isUniqueViolation(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof DataIntegrityViolationException
+                    || t.getClass().getSimpleName().equals("ConstraintViolationException")) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private void markEventProcessed(String eventId, String type) {
+        entityManager.persist(ProcessedEvent.builder()
+                .eventId(eventId)
+                .type(type)
+                .build());
+        entityManager.flush();
     }
 
     private void verifySignature(String rawBody, String signatureHeader) {

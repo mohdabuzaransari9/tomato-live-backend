@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.mohdabuzaransari9.tomato_live_backend.entities.User;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.services.PaymentService;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,14 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -38,6 +47,9 @@ class PaymentControllerTest {
 
     @Autowired
     private RestaurantRepository restaurantRepository;
+
+    @Autowired
+    private PaymentService paymentService;
 
     private record AuthInfo(Long userId, String token) {
     }
@@ -101,6 +113,38 @@ class PaymentControllerTest {
         return """
                 {"id":"%s","type":"payment.succeeded","data":{"order_id":%d,"amount":%d}}
                 """.formatted(eventId, orderId, amount).trim();
+    }
+
+    @Test
+    void concurrentDuplicateWebhookProcessedOnce() throws Exception {
+        CreatedOrder order = createOrder();
+        String body = webhookBody("evt-race-" + UUID.randomUUID(), order.id(), 250);
+        String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
+        String signature = sign(SECRET, timestamp, body);
+
+        int threads = 6;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        ConcurrentLinkedQueue<PaymentService.WebhookResult> results = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<Exception> errors = new ConcurrentLinkedQueue<>();
+        for (int i = 0; i < threads; i++) {
+            executor.submit(() -> {
+                try {
+                    start.await();
+                    results.add(paymentService.handleWebhook(body, signature));
+                } catch (Exception ex) {
+                    errors.add(ex);
+                }
+            });
+        }
+        start.countDown();
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+
+        assertEquals(0, errors.size());
+        assertEquals(threads, results.size());
+        long fresh = results.stream().filter(r -> !r.duplicate()).count();
+        assertEquals(1, fresh);
     }
 
     @Test
