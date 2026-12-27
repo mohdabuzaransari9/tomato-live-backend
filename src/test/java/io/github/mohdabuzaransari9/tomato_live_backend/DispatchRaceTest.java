@@ -18,6 +18,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRe
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.UserRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.DispatchService;
+import io.github.mohdabuzaransari9.tomato_live_backend.services.OrderService;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.RiderService;
 import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,6 +95,9 @@ class DispatchRaceTest {
     @Autowired
     private RiderService riderService;
 
+    @Autowired
+    private OrderService orderService;
+
     private User saveUser(Role role) {
         return userRepository.save(User.builder()
                 .name("Test " + role)
@@ -168,6 +172,31 @@ class DispatchRaceTest {
     }
 
     @Test
+    void expiredOfferMovesToNextRiderBeforeReofferingSameRider() {
+        Setup setup = setupReadyOrderWithRider(31.00, 81.00);
+        User secondRiderUser = saveUser(Role.RIDER);
+        Rider secondRider = riderRepository.save(Rider.builder()
+                .user(secondRiderUser)
+                .currentLocation(setup.rider().getCurrentLocation())
+                .lastLocationAt(Instant.now())
+                .capacity(2)
+                .available(true)
+                .build());
+        offerRepository.save(Offer.builder()
+                .order(setup.order())
+                .rider(setup.rider())
+                .status(OfferStatus.EXPIRED)
+                .expiresAt(Instant.now().minusSeconds(10))
+                .build());
+
+        dispatchService.dispatchReadyOrders();
+
+        List<Offer> pendingForOrder = offerRepository.findByRiderAndStatusOrderByExpiresAtAsc(secondRider, OfferStatus.PENDING)
+                .stream().filter(offer -> offer.getOrder().getId().equals(setup.order().getId())).toList();
+        assertEquals(1, pendingForOrder.size());
+    }
+
+    @Test
     void parallelAcceptHasExactlyOneWinner() throws Exception {
         Setup setup = setupReadyOrderWithRider(29.00, 78.00);
         Offer offer = offerRepository.save(Offer.builder()
@@ -204,5 +233,50 @@ class DispatchRaceTest {
         assertEquals(setup.rider().getId(), reloadedOrder.getAssignedRider().getId());
         Offer reloadedOffer = offerRepository.findById(offer.getId()).orElseThrow();
         assertEquals(OfferStatus.ACCEPTED, reloadedOffer.getStatus());
+    }
+
+    @Test
+    void cancellingOrderClearsPendingOffers() {
+        Setup setup = setupReadyOrderWithRider(30.50, 80.50);
+        offerRepository.save(Offer.builder()
+                .order(setup.order())
+                .rider(setup.rider())
+                .status(OfferStatus.PENDING)
+                .expiresAt(Instant.now().plusSeconds(30))
+                .build());
+
+        User adminUser = saveUser(Role.ADMIN);
+        orderService.updateStatus(setup.order().getId(), "CANCELLED", adminUser);
+
+        assertTrue(offerRepository.findByOrderAndStatus(setup.order(), OfferStatus.PENDING).isEmpty());
+    }
+
+    @Test
+    void acceptingOfferClearsOtherPendingOffersForOrder() {
+        Setup setup = setupReadyOrderWithRider(30.75, 80.75);
+        User secondRiderUser = saveUser(Role.RIDER);
+        Rider secondRider = riderRepository.save(Rider.builder()
+                .user(secondRiderUser)
+                .currentLocation(setup.rider().getCurrentLocation())
+                .lastLocationAt(Instant.now())
+                .capacity(2)
+                .available(true)
+                .build());
+        Offer acceptedOffer = offerRepository.save(Offer.builder()
+                .order(setup.order())
+                .rider(setup.rider())
+                .status(OfferStatus.PENDING)
+                .expiresAt(Instant.now().plusSeconds(30))
+                .build());
+        offerRepository.save(Offer.builder()
+                .order(setup.order())
+                .rider(secondRider)
+                .status(OfferStatus.PENDING)
+                .expiresAt(Instant.now().plusSeconds(30))
+                .build());
+
+        riderService.acceptOffer(setup.rider().getId(), acceptedOffer.getId(), setup.riderUser());
+
+        assertTrue(offerRepository.findByOrderAndStatus(setup.order(), OfferStatus.PENDING).isEmpty());
     }
 }

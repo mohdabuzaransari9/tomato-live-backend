@@ -111,6 +111,10 @@ public class RiderServiceImpl implements RiderService {
         order.setAssignedRider(rider);
         offer.setStatus(OfferStatus.ACCEPTED);
         offerRepository.save(offer);
+        for (Offer other : offerRepository.findByOrderAndStatus(order, OfferStatus.PENDING)) {
+            other.setStatus(OfferStatus.EXPIRED);
+            offerRepository.save(other);
+        }
         trackingService.publishAfterCommit(order);
         return order;
     }

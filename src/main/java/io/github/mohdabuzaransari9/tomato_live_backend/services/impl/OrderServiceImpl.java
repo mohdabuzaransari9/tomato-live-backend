@@ -21,6 +21,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.repositories.OrderReposit
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.PaymentRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RestaurantRepository;
 import io.github.mohdabuzaransari9.tomato_live_backend.repositories.RiderRepository;
+import io.github.mohdabuzaransari9.tomato_live_backend.services.OfferService;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.OrderService;
 import io.github.mohdabuzaransari9.tomato_live_backend.tracking.TrackingService;
 import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
@@ -50,6 +51,7 @@ public class OrderServiceImpl implements OrderService {
     private final RiderRepository riderRepository;
     private final PaymentRepository paymentRepository;
     private final TrackingService trackingService;
+    private final OfferService offerService;
     private final PlatformTransactionManager transactionManager;
 
     @Override
@@ -204,6 +206,9 @@ public class OrderServiceImpl implements OrderService {
         }
 
         order.setStatus(target);
+        if (target != OrderStatus.READY) {
+            offerService.cancelPendingOffers(order);
+        }
         trackingService.publishAfterCommit(order);
         return order;
     }

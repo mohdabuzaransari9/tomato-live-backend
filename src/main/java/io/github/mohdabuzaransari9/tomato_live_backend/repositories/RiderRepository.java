@@ -28,10 +28,10 @@ public interface RiderRepository extends JpaRepository<Rider, Long> {
     @Query(value = "SELECT r.* FROM riders r " +
             "WHERE r.available = true AND r.current_location IS NOT NULL " +
             "AND r.last_location_at > :onlineSince " +
-            "AND ST_DWithin(r.current_location, :pickupPoint, :radiusMeters) " +
+            "AND ST_DWithin(r.current_location, :pickupPoint, :radiusDegrees) " +
             "ORDER BY ST_Distance(r.current_location, :pickupPoint) ASC " +
             "LIMIT 20", nativeQuery = true)
     List<Rider> findNearestAvailable(@Param("pickupPoint") Point pickupPoint,
-                                     @Param("radiusMeters") double radiusMeters,
+                                     @Param("radiusDegrees") double radiusDegrees,
                                      @Param("onlineSince") Instant onlineSince);
 }

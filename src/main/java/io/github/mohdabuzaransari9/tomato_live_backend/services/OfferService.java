@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,7 +24,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class OfferService {
 
-    private static final double RADIUS_METERS = 10_000;
+    // ~10 km expressed in degrees for the SRID 4326 planar ST_DWithin check.
+    private static final double RADIUS_DEGREES = 0.09;
     private static final long OFFER_TTL_SECONDS = 30;
     private static final long ONLINE_WINDOW_SECONDS = 60;
 
@@ -47,11 +49,19 @@ public class OfferService {
             return Optional.empty();
         }
         Instant onlineSince = Instant.now().minusSeconds(ONLINE_WINDOW_SECONDS);
-        List<Rider> candidates = riderRepository.findNearestAvailable(pickupPoint, RADIUS_METERS, onlineSince);
+        List<Rider> candidates = riderRepository.findNearestAvailable(pickupPoint, RADIUS_DEGREES, onlineSince);
+        List<Rider> untried = new ArrayList<>();
+        List<Rider> tried = new ArrayList<>();
         for (Rider candidate : candidates) {
-            if (offerRepository.existsByOrderAndRiderAndStatus(order, candidate, OfferStatus.PENDING)) {
-                continue;
+            if (offerRepository.existsByOrderAndRider(order, candidate)) {
+                tried.add(candidate);
+            } else {
+                untried.add(candidate);
             }
+        }
+        List<Rider> orderedCandidates = new ArrayList<>(untried);
+        orderedCandidates.addAll(tried);
+        for (Rider candidate : orderedCandidates) {
             long activeOrders = orderRepository.countByAssignedRiderAndStatusIn(
                     candidate, List.of(OrderStatus.READY, OrderStatus.PICKED_UP));
             if (activeOrders >= candidate.getCapacity()) {
@@ -68,6 +78,17 @@ public class OfferService {
             return Optional.of(saved);
         }
         return Optional.empty();
+    }
+
+    @Transactional
+    public void cancelPendingOffers(Order order) {
+        List<Offer> pending = offerRepository.findByOrderAndStatus(order, OfferStatus.PENDING);
+        for (Offer offer : pending) {
+            offer.setStatus(OfferStatus.EXPIRED);
+        }
+        if (!pending.isEmpty()) {
+            offerRepository.saveAll(pending);
+        }
     }
 
     @Transactional
