@@ -12,6 +12,8 @@ RUN ./mvnw -q -B -DskipTests package && cp target/tomato-live-backend-*.jar app.
 # Runtime stage: slim JRE image with only the jar.
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
+RUN addgroup -S app && adduser -S app -G app
 COPY --from=build /app/app.jar app.jar
+USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
