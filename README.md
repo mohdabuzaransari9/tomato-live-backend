@@ -14,9 +14,12 @@ Spring Boot 3.5 / Java 21 modular monolith with PostgreSQL 18 + PostGIS.
 Prerequisite: Docker.
 
 ```bash
-cp .env.example .env.local   # adjust values if needed
+cp .env.example .env         # Compose reads .env; adjust values if needed
 docker compose up --build
 ```
+
+For running the app directly on the host (`./mvnw spring-boot:run`), load
+`.env.local` first: `set -a; . ./.env.local; set +a`
 
 - API: http://localhost:8080
 - Docs: http://localhost:8080/docs
@@ -49,7 +52,7 @@ See [.env.example](.env.example). Never commit real secrets.
 |---|---|---|
 | `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL database | `tomato` |
 | `APP_PORT` | Host port for the app | `8080` |
-| `SPRING_PROFILES_ACTIVE` | `dev` (local) / `prod` (deployed) | `dev` |
+| `SPRING_PROFILES_ACTIVE` | `dev` (local host) / `prod` (Docker & Render) | `dev` |
 | `JWT_SECRET` | HS256 signing secret, at least 32 chars | dev placeholder |
 | `PAYMENT_WEBHOOK_SECRET` | HMAC secret for payment webhooks | challenge test secret |
 | `ENABLE_EVAL_ACTORS` | Enables `POST /api/eval/actors` test hook | `false` |
@@ -165,8 +168,6 @@ python3 scripts/simulate.py --base-url http://localhost:8080 \
 | G1 Dispatch-race tests | Done | Parallel accept has exactly one winner; capacity and offer-rotation covered |
 | G2 Simulator | Done | `scripts/simulate.py`, defaults 200 orders / 100 riders |
 | Bonus: rate limiting | Done | Per-IP/group token buckets in a servlet filter (auth, order-create, location, read, write limits), `429` with the uniform error shape |
-| Bonus: order batching | Skipped | Explicitly not attempted; sequential dispatch chosen instead |
-| Bonus: surge pricing | Not pursued | — |
 
 ## Testing
 
