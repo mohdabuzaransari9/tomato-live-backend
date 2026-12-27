@@ -26,9 +26,13 @@ import io.github.mohdabuzaransari9.tomato_live_backend.tracking.TrackingService;
 import io.github.mohdabuzaransari9.tomato_live_backend.utils.GeometryUtil;
 import lombok.RequiredArgsConstructor;
 import org.locationtech.jts.geom.Point;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -46,9 +50,9 @@ public class OrderServiceImpl implements OrderService {
     private final RiderRepository riderRepository;
     private final PaymentRepository paymentRepository;
     private final TrackingService trackingService;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
-    @Transactional
     public OrderCreationResult createOrder(User principal, CreateOrderRequest request, String idempotencyKey) {
         Customer customer = resolveCustomer(principal, request.getCustomerId());
         String key = (idempotencyKey == null || idempotencyKey.isBlank())
@@ -59,30 +63,63 @@ public class OrderServiceImpl implements OrderService {
             return new OrderCreationResult(existing.get(), false);
         }
 
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            return tx.execute(status -> createNewOrder(principal, request, key));
+        } catch (DataIntegrityViolationException ex) {
+            return orderRepository.findByIdempotencyKeyAndCustomer(key, customer)
+                    .map(order -> new OrderCreationResult(order, false))
+                    .orElseThrow(() -> ex);
+        }
+    }
+
+    private OrderCreationResult createNewOrder(User principal, CreateOrderRequest request, String key) {
+        Customer customer = resolveCustomer(principal, request.getCustomerId());
+        Optional<Order> existing = orderRepository.findByIdempotencyKeyAndCustomer(key, customer);
+        if (existing.isPresent()) {
+            return new OrderCreationResult(existing.get(), false);
+        }
+
         Restaurant restaurant = resolveRestaurant(request.getRestaurantId());
+
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new IllegalArgumentException("Order must contain at least one item");
+        }
+        if (request.getTotal() != null && request.getTotal().signum() < 0) {
+            throw new IllegalArgumentException("Total cannot be negative");
+        }
 
         List<OrderItem> items = new ArrayList<>();
         BigDecimal computedTotal = BigDecimal.ZERO;
-        if (request.getItems() != null) {
-            for (OrderItemRequest itemRequest : request.getItems()) {
-                int quantity = itemRequest.getQuantity() == null || itemRequest.getQuantity() <= 0
-                        ? 1 : itemRequest.getQuantity();
-                BigDecimal price = itemRequest.getPrice() == null ? BigDecimal.ZERO : itemRequest.getPrice();
-                String name = itemRequest.getName() == null || itemRequest.getName().isBlank()
-                        ? "Item" : itemRequest.getName();
-                items.add(OrderItem.builder().name(name).quantity(quantity).price(price).build());
-                computedTotal = computedTotal.add(price.multiply(BigDecimal.valueOf(quantity)));
+        for (OrderItemRequest itemRequest : request.getItems()) {
+            if (itemRequest.getQuantity() != null && itemRequest.getQuantity() <= 0) {
+                throw new IllegalArgumentException("Quantity must be at least 1");
             }
+            if (itemRequest.getPrice() != null && itemRequest.getPrice().signum() < 0) {
+                throw new IllegalArgumentException("Price cannot be negative");
+            }
+            int quantity = itemRequest.getQuantity() == null ? 1 : itemRequest.getQuantity();
+            BigDecimal price = itemRequest.getPrice() == null ? BigDecimal.ZERO : itemRequest.getPrice();
+            String name = itemRequest.getName() == null || itemRequest.getName().isBlank()
+                    ? "Item" : itemRequest.getName();
+            items.add(OrderItem.builder().name(name).quantity(quantity).price(price).build());
+            computedTotal = computedTotal.add(price.multiply(BigDecimal.valueOf(quantity)));
         }
         BigDecimal total = computedTotal.signum() == 0 && request.getTotal() != null
                 ? request.getTotal() : computedTotal;
+
+        Point deliveryLocation = parseDeliveryLocation(request, restaurant.getLocation());
+        if (deliveryLocation == null) {
+            throw new IllegalArgumentException("Delivery location is required");
+        }
 
         Order order = Order.builder()
                 .customer(customer)
                 .restaurant(restaurant)
                 .status(OrderStatus.PLACED)
                 .paymentStatus(PaymentStatus.PENDING)
-                .deliveryLocation(parseDeliveryLocation(request, restaurant.getLocation()))
+                .deliveryLocation(deliveryLocation)
                 .total(total)
                 .idempotencyKey(key)
                 .items(items)
@@ -120,7 +157,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public Order updateStatus(Long orderId, String targetStatusRaw, User principal) {
         OrderStatus target = parseStatus(targetStatusRaw);
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
 
         switch (order.getStatus()) {
