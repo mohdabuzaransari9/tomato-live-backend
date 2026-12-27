@@ -152,6 +152,13 @@ public class OrderServiceImpl implements OrderService {
         if (hasRole(principal, Role.RESTAURANT) && !order.getRestaurant().getUser().getId().equals(principal.getId())) {
             throw new AccessDeniedException("Restaurant can only view own orders");
         }
+        if (hasRole(principal, Role.RIDER)) {
+            Rider rider = riderRepository.findByUser(principal).orElse(null);
+            if (rider == null || order.getAssignedRider() == null
+                    || !order.getAssignedRider().getId().equals(rider.getId())) {
+                throw new AccessDeniedException("Rider can only view orders assigned to them");
+            }
+        }
         return order;
     }
 

@@ -41,7 +41,9 @@ public class TrackingService {
 
     public void sendInitial(Long orderId, SseEmitter emitter, Order order) {
         try {
-            emitter.send(SseEmitter.event().name("update").data(buildPayload(order)));
+            synchronized (emitter) {
+                emitter.send(SseEmitter.event().name("update").data(buildPayload(order)));
+            }
         } catch (Exception ex) {
             remove(orderId, emitter);
         }
@@ -58,8 +60,11 @@ public class TrackingService {
         Map<String, Object> payload = buildPayload(order);
         for (SseEmitter emitter : new ArrayList<>(emitters)) {
             try {
-                emitter.send(SseEmitter.event().name("update").data(payload));
+                synchronized (emitter) {
+                    emitter.send(SseEmitter.event().name("update").data(payload));
+                }
             } catch (Exception ex) {
+                log.warn("Failed to send tracking update for order {}, removing emitter", order.getId(), ex);
                 remove(order.getId(), emitter);
             }
         }

@@ -1,6 +1,7 @@
 package io.github.mohdabuzaransari9.tomato_live_backend.entities;
 
 import io.github.mohdabuzaransari9.tomato_live_backend.entities.enums.Role;
+import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -38,6 +39,7 @@ public class User implements UserDetails {
 
     private String name;
 
+    @Column(unique = true, nullable = false)
     private String email;
 
     private String passwordHash;

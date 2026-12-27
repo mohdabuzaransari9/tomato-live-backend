@@ -80,4 +80,36 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.status().isUnauthorized())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("UNAUTHORIZED"));
     }
+
+    @Test
+    void protectedRouteWithInvalidTokenReturns401() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/orders/1")
+                        .header("Authorization", "Bearer invalid.token.here"))
+                .andExpect(MockMvcResultMatchers.status().isUnauthorized())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void signupWithAdminRoleReturns400() throws Exception {
+        String body = """
+                {"name":"Wannabe Admin","email":"admin-%s@example.com","password":"secret123","role":"ADMIN"}
+                """.formatted(UUID.randomUUID());
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
+    void signupWithShortPasswordReturns400() throws Exception {
+        String body = """
+                {"name":"Short Pass","email":"short-%s@example.com","password":"12","role":"CUSTOMER"}
+                """.formatted(UUID.randomUUID());
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
 }

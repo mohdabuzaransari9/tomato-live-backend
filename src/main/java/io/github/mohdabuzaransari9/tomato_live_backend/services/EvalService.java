@@ -108,6 +108,9 @@ public class EvalService {
         if (value < 0) {
             throw new IllegalArgumentException("Actor counts cannot be negative");
         }
+        if (value > 500) {
+            throw new IllegalArgumentException("Actor count exceeds maximum of 500");
+        }
         return value;
     }
 }

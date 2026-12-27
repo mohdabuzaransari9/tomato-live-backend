@@ -1,7 +1,9 @@
 package io.github.mohdabuzaransari9.tomato_live_backend.security;
 
 import io.github.mohdabuzaransari9.tomato_live_backend.entities.User;
+import io.github.mohdabuzaransari9.tomato_live_backend.exceptions.ResourceNotFoundException;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.UserService;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,9 +56,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
-            filterChain.doFilter(request, response);
+        } catch (JwtException | IllegalArgumentException | ResourceNotFoundException ex) {
+            SecurityContextHolder.clearContext();
         } catch (Exception ex) {
             handlerExceptionResolver.resolveException(request, response, null, ex);
+            return;
         }
+        filterChain.doFilter(request, response);
     }
 }
