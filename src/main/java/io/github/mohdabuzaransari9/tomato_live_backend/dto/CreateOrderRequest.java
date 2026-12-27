@@ -3,6 +3,8 @@ package io.github.mohdabuzaransari9.tomato_live_backend.dto;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,6 +27,8 @@ public class CreateOrderRequest {
     private Long restaurantId;
 
     @JsonAlias({"order_items", "line_items"})
+    @NotEmpty(message = "Order must contain at least one item")
+    @Valid
     private List<OrderItemRequest> items;
 
     @JsonAlias({"total_amount", "amount"})

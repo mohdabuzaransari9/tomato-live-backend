@@ -4,6 +4,7 @@ import io.github.mohdabuzaransari9.tomato_live_backend.dto.SupportAnswerResponse
 import io.github.mohdabuzaransari9.tomato_live_backend.dto.SupportAskRequest;
 import io.github.mohdabuzaransari9.tomato_live_backend.entities.User;
 import io.github.mohdabuzaransari9.tomato_live_backend.services.SupportService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,7 +22,7 @@ public class SupportController {
 
     @PostMapping("/ask")
     public ResponseEntity<SupportAnswerResponse> ask(
-            @RequestBody SupportAskRequest request,
+            @RequestBody @Valid SupportAskRequest request,
             @AuthenticationPrincipal User principal) {
         return ResponseEntity.ok(supportService.ask(principal, request));
     }

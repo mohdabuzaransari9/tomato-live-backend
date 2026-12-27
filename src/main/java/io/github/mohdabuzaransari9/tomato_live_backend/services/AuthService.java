@@ -43,6 +43,9 @@ public class AuthService {
             throw new ConflictException("User already exists with email " + request.email());
         }
         Role role = request.role() == null ? Role.CUSTOMER : request.role();
+        if (role == Role.ADMIN) {
+            throw new IllegalArgumentException("ADMIN role cannot be self-registered");
+        }
         User user = User.builder()
                 .name(request.name())
                 .email(request.email())
